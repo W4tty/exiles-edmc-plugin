@@ -2,7 +2,7 @@
 
 The Exiles' own plugin for [Elite Dangerous Market Connector](https://github.com/EDCD/EDMarketConnector) (EDMC).
 Run it while you play and the squad's [ops site](https://ops.theexiles.gg) knows what you did each tick, with
-nothing for you to fill in. It also puts the squad's orders, its wars and who is in the game right inside EDMC.
+nothing for you to fill in. It also puts the squad's missions, its wars and who is in the game right inside EDMC.
 
 It is for members of [The Exiles](https://theexiles.gg). It only talks to our own site, so it does nothing for
 anyone else.
@@ -11,9 +11,9 @@ anyone else.
 
 - **A strip in EDMC's main window.** A dot that says whether you are connected, the squad's war with its day
   and score (the one in your system first), a nudge when that system needs an update, where we stand in the
-  system you are in, the bonds and bounty vouchers you carry for us, a mark when new orders are out, and a word
+  system you are in, the bonds and bounty vouchers you carry for us, a mark when new missions are out, and a word
   when your ship or suit needs one: low fuel, in danger, interdicted, wanted.
-- **Orders.** The squad's current orders, with a card for every war: the day, the score and what is at stake.
+- **Missions.** The squad's current missions, with a card for every war: the day, the score and what is at stake.
 - **My tick.** What you still have to hand in (combat bonds and bounty vouchers, and how much of it is for us),
   then what you have handed in since the last tick, sorted by the faction it was for, ours on top, with your
   squad XP beside it. Last tick shows the one before and the XP it paid. Copy puts the tick on the clipboard as
@@ -119,7 +119,7 @@ you ever share EDMC's `config.toml` file, your key is in it, so do not post that
 | `EDMC_Exiles/exiles/ui.py` | the strip and the Exiles window |
 | `EDMC_Exiles/version.txt` | the version, which the Settings tab shows too |
 
-The plugin talks to two addresses, both ours: `ops.theexiles.gg` for pairing, orders, wars, your tick, the squad in
+The plugin talks to two addresses, both ours: `ops.theexiles.gg` for pairing, missions, wars, your tick, the squad in
 the game and its own updates, and `api.exdb.theexiles.gg`, where your journal goes. EDMC's own window never waits on
 the network.
 

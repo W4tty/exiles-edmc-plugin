@@ -79,7 +79,7 @@ def _pending(w: dict) -> bool:
 
 def war_words(core) -> tuple:
     """(line, nudge) for the strip, which has room for one war: the one where the pilot is, else the first that waits
-    for someone to bring it the day's result, else the first. The Orders tab has a card for every war. The nudge
+    for someone to bring it the day's result, else the first. The Missions tab has a card for every war. The nudge
     shows only while that war's system waits, and tells the pilot who sits there what to do."""
     wars = _wars(core)
     if not wars:
@@ -202,12 +202,12 @@ def here_words(core) -> Optional[str]:
     if ours.get("state") and str(ours["state"]).lower() != "none":
         bits.append(str(ours["state"]))
     line = ", ".join(bits)
-    return f"{line}. On the orders." if h.get("orders") else line
+    return f"{line}. On the missions." if h.get("orders") else line
 
 
 def orders_words(core) -> Optional[str]:
     """What the strip says of the orders, and only while there is something to say (0.3.0): they have changed since
-    the pilot last had them open. Opening the Orders tab takes the line away."""
+    the pilot last had them open. Opening the Missions tab takes the line away."""
     return "new" if core.paired and core.orders_new else None
 
 

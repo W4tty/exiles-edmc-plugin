@@ -116,7 +116,7 @@ class Strip:
     cannot be read the lines are rows in EDMC's own manner, a name and what it says, lined up with EDMC's own rows
     above."""
 
-    LINKS = (("orders", "Orders"), ("mytick", "My tick"), ("squad", "Squad"), ("settings", "Settings"))
+    LINKS = (("orders", "Missions"), ("mytick", "My tick"), ("squad", "Squad"), ("settings", "Settings"))
 
     def __init__(self, parent, core: ExilesPlugin):
         self.core = core
@@ -159,8 +159,8 @@ class Strip:
         self.carry_name.grid(row=4, column=0, sticky="nw")
         self.carry = tk.Label(lines, text="", anchor="w", justify="left")
         self.carry.grid(row=4, column=1, sticky="w")
-        # the orders have a line only while they are new to the pilot (0.3.0); opening the Orders tab takes it away
-        self.orders_name = tk.Label(lines, text="Orders:", anchor="w")
+        # the orders have a line only while they are new to the pilot (0.3.0); opening the Missions tab takes it away
+        self.orders_name = tk.Label(lines, text="Missions:", anchor="w")
         self.orders_name.grid(row=5, column=0, sticky="nw")
         self.orders_line = tk.Label(lines, text="", anchor="w", justify="left")
         self.orders_line.grid(row=5, column=1, sticky="w")
@@ -266,7 +266,7 @@ class Strip:
             self._row(nudge if line else None, None, self.nudge)
             self._row(f"Here: {here}" if here else None, None, self.here)
             self._row(f"Hand in: {carry}" if carry else None, None, self.carry)
-            self._row(f"Orders: {orders}" if orders else None, None, self.orders_line)
+            self._row(f"Missions: {orders}" if orders else None, None, self.orders_line)
             self._row(f"{whose}: {alert[:1].lower()}{alert[1:]}" if alert else None, None, self.alert)
         else:
             self._row(line, self.war_name, self.war)
@@ -603,7 +603,7 @@ class Page(tk.Frame):
 
 
 class ExilesWindow(tk.Toplevel):
-    TABS = (("orders", "Orders"), ("mytick", "My tick"), ("squad", "Squad"), ("settings", "Settings"))
+    TABS = (("orders", "Missions"), ("mytick", "My tick"), ("squad", "Squad"), ("settings", "Settings"))
     SIZE = (580, 560)
     LEAST = (460, 360)
 
@@ -895,7 +895,7 @@ class ExilesWindow(tk.Toplevel):
             return True
         return False
 
-    # ----- Orders -----------------------------------------------------------------------------------------------------------
+    # ----- Missions ---------------------------------------------------------------------------------------------------------
     def _war_card(self, w: dict) -> None:
         c = war_card(w)
         box = panel(self.page.row(), accent=HUD)
@@ -930,19 +930,19 @@ class ExilesWindow(tk.Toplevel):
             self.page.fit(lab, 40)
 
     def _orders(self, feed: dict) -> None:
-        if self._waiting(feed, "Reading the orders from the ops site."):
+        if self._waiting(feed, "Reading the missions from the ops site."):
             return
         for w in feed.get("wars") or []:
             if isinstance(w, dict) and w.get("system"):
                 self._war_card(w)
         orders = feed.get("orders") if isinstance(feed.get("orders"), dict) else {}
-        head, said = section(self.page.row(after=2), "Orders")
+        head, said = section(self.page.row(after=2), "Missions")
         head.pack(fill="x", pady=(2, 0))
         if orders.get("postedAt"):
             self._agos.append((said, orders["postedAt"], "posted {}"))
         blocks = orders_blocks(orders.get("md"), marked=True) if orders.get("md") else orders_blocks(orders.get("text"), marked=False)
         if not blocks:
-            return self._empty("No orders posted right now.")
+            return self._empty("No missions posted right now.")
         write = self.page.write
         for i, b in enumerate(blocks):
             kind = b["kind"]
