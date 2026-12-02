@@ -18,7 +18,8 @@ from typing import Any, Callable, Optional
 from urllib.parse import urlencode
 
 from . import updater
-from .journal import READ_FROM_FILE, READ_KEY, JournalReader, epoch
+from .gfn import GfnJournal, default_folder
+from .journal import OLD_AFTER, READ_FROM_FILE, READ_KEY, JournalReader, epoch
 from .pairing import Pairing
 from .sender import Sender
 from .state import StateTracker
@@ -62,6 +63,10 @@ NEVER_SENT = frozenset({"ReceiveText", "SendText", "Friends", "Music"})
 BACKLOG_MOST = 2000
 EDMC_QUIET = 30.0
 WHERES_KEPT = 600
+# On GeForce Now (gfn.py, 0.8.0) every line reaches the folder a minute or two after the game wrote it, so the plugin's
+# own read would take each one as too old for EDMC to hand over and send it at once, ahead of EDMC. While the switch is
+# on a line counts as old only past this, and EDMC gets its usual time to hand it over first.
+GFN_OLD_AFTER = 3600.0
 
 
 def utc_now_iso() -> str:
@@ -73,7 +78,8 @@ class Settings:
     one getter serves every EDMC version. Without a config object (tests) it keeps them in memory."""
     PREFIX = "exiles_"
     DEFAULTS = {"site_url": DEFAULT_SITE, "exdb_url": DEFAULT_EXDB, "exdb_key": "", "site_token": "", "member": "",
-                "update_checked": "0", "update_latest": "", "install": "", "orders_seen": "", "window": ""}
+                "update_checked": "0", "update_latest": "", "install": "", "orders_seen": "", "window": "",
+                "gfn": "0", "gfn_prev_dir": ""}
 
     def __init__(self, cfg: Any = None):
         self._cfg = cfg
@@ -112,11 +118,16 @@ class ExilesPlugin:
     def __init__(self, *, plugin_dir: Path, settings: Settings, http: Callable[..., tuple], game_running: Callable[[], bool],
                  log: logging.Logger, version: str, edmc_version: str = "", clock: Callable[[], float] = time.monotonic,
                  download: Optional[Callable[..., tuple]] = None,
-                 journal_dir: Optional[Callable[[], Optional[Path]]] = None):
+                 journal_dir: Optional[Callable[[], Optional[Path]]] = None,
+                 edmc_journal_dir: Optional[tuple] = None, edmc_reads: Optional[Callable[[], Optional[str]]] = None,
+                 gfn_folder: Optional[Path] = None, wall: Callable[[], float] = time.time):
         """http(method, url, body=None, headers=None, timeout=20) -> (status_code, parsed_json_or_None).
         download(url, limit, timeout=60, headers=None) -> (status_code, bytes or None), for a new version's zip (0.6.0).
         journal_dir() -> the folder the game writes its journal in, or None (0.7.1); without it the plugin reads no
-        file itself and has only what EDMC hands over."""
+        file itself and has only what EDMC hands over.
+        For GeForce Now (0.8.0): edmc_journal_dir = (get, set) of EDMC's own journal folder setting ("" for the game's
+        usual one), edmc_reads() -> the folder EDMC's journal reader watches now, gfn_folder the folder the journal is
+        written to (default_folder() when not given)."""
         self.plugin_dir = Path(plugin_dir)
         self.settings = settings
         self.http = http
@@ -170,7 +181,13 @@ class ExilesPlugin:
             self.journal = JournalReader(folder=journal_dir, recover=self._recovered, status=self._status_from_file,
                                          picture=self._picture_from_file, active=lambda: self.paired,
                                          room=lambda: self.sender.waiting() < BACKLOG_MOST,
-                                         keep_dir=self.plugin_dir / "spool", log=log, never=NEVER_SENT, clock=clock)
+                                         keep_dir=self.plugin_dir / "spool", log=log, never=NEVER_SENT, clock=clock,
+                                         old_after=self._old_after)
+        # GeForce Now (gfn.py, 0.8.0): the journal from Frontier through the ops site, while the pilot's switch is on
+        self._edmc_journal_dir = edmc_journal_dir
+        self._edmc_reads = edmc_reads
+        self.gfn = GfnJournal(folder=Path(gfn_folder) if gfn_folder is not None else default_folder(), ask=self._ask_journal,
+                              on=lambda: self.paired and self.gfn_on, log=log, notify=self._from_worker, clock=clock, wall=wall)
 
     # ----- lifecycle ------------------------------------------------------------------------------------------------
     @property
@@ -210,6 +227,7 @@ class ExilesPlugin:
         self._feed_thread.start()
         if self.journal:
             self.journal.start()
+        self.gfn.start()
 
     def stop(self) -> None:
         """EDMC is closing: a last word to EXDB (the game may still run, so only `closing`), then the sender winds up."""
@@ -222,6 +240,7 @@ class ExilesPlugin:
                 self._post_exdb("/plugin/heartbeat", self.heartbeat_body(closing=True), timeout=3)
             except Exception as e:
                 self.log.info(f"closing heartbeat not sent: {e.__class__.__name__}")
+        self.gfn.stop()
         if self.journal:
             self.journal.stop()       # before the sender: what it still held goes out with the rest
         self.sender.stop()
@@ -363,7 +382,11 @@ class ExilesPlugin:
     def in_game(self) -> bool:
         """Whether the pilot is in the game: its process is there, and they have not left for its main menu. A game left
         sitting at the menu is not a pilot in the game (0.2.3: until then the next beat said "running" again a minute
-        after the menu, and the site showed the pilot in the game for as long as the PC stayed on)."""
+        after the menu, and the site showed the pilot in the game for as long as the PC stayed on).
+        On GeForce Now (0.8.0) the game has no process on this PC: the journal from Frontier says it, a session on and
+        a line written lately (GfnJournal.fresh)."""
+        if self.gfn_on:
+            return self.in_session is True and self.gfn.fresh()
         try:
             running = bool(self.game_running())
         except Exception:
@@ -376,6 +399,9 @@ class ExilesPlugin:
                 "docked": self.docked, "onFoot": self.on_foot, "body": self.body,
                 "plugin": {"version": self.version}, "edmc": {"version": self.edmc_version},
                 "game": {"version": self.game.get("version"), "build": self.game.get("build"), "odyssey": self.game.get("odyssey")}}
+        if self.gfn_on:
+            # no Status file on GeForce Now: EXDB takes a beat that says so as the plugin's word that it ran (XP)
+            body["gfn"] = True
         if closing:
             body["closing"] = True
         return body
@@ -591,6 +617,72 @@ class ExilesPlugin:
             self.feed_error = f"the site answered HTTP {status}"
         self.feed_reads += 1
         self._from_worker("feed", None)
+
+    # ----- GeForce Now (gfn.py, 0.8.0) ------------------------------------------------------------------------------
+    @property
+    def gfn_on(self) -> bool:
+        return self.settings.get_bool("gfn")
+
+    def gfn_reading(self) -> Optional[bool]:
+        """Whether EDMC's journal reader watches the GeForce Now folder now; None when EDMC does not say."""
+        if self._edmc_reads is None:
+            return None
+        try:
+            now = self._edmc_reads()
+        except Exception:
+            return None
+        if not now:
+            return False
+        try:
+            return Path(str(now)).resolve() == self.gfn.folder.resolve()
+        except OSError:
+            return str(now) == str(self.gfn.folder)
+
+    def set_gfn(self, on: bool) -> None:
+        """The pilot's switch. On: EDMC is set to read the GeForce Now folder, and the folder it read before is kept to
+        give back; off: EDMC is given back that folder, unless the pilot has set another one since. EDMC takes up a new
+        folder when it starts."""
+        on = bool(on)
+        if on == self.gfn_on:
+            return
+        get_set = self._edmc_journal_dir
+        if on:
+            try:
+                self.gfn.folder.mkdir(parents=True, exist_ok=True)
+            except OSError as e:
+                self.gfn.trouble = f"the folder could not be made ({e.__class__.__name__})"
+                self._from_worker("gfn", None)
+                return
+            if get_set:
+                try:
+                    before = str(get_set[0]() or "")
+                    if before != str(self.gfn.folder):
+                        self.settings.set("gfn_prev_dir", before)
+                    get_set[1](str(self.gfn.folder))
+                except Exception as e:
+                    self.log.info(f"gfn: EDMC's journal folder was not set ({e.__class__.__name__})")
+            self.settings.set("gfn", True)
+            self.gfn.trouble = self.gfn.refused = None
+            self.gfn.wake()
+        else:
+            if get_set:
+                try:
+                    if str(get_set[0]() or "") == str(self.gfn.folder):
+                        get_set[1](self.settings.get("gfn_prev_dir"))
+                except Exception as e:
+                    self.log.info(f"gfn: EDMC's journal folder was not given back ({e.__class__.__name__})")
+            self.settings.set("gfn", False)
+            self.settings.set("gfn_prev_dir", "")
+        self.log.info(f"GeForce Now download {'on' if on else 'off'}")
+        self._from_worker("gfn", None)
+
+    def _old_after(self) -> float:
+        return GFN_OLD_AFTER if self.gfn_on else OLD_AFTER
+
+    def _ask_journal(self, day: Optional[str], frm: int) -> tuple:
+        """One ask of the ops site for the pilot's journal of a day (None: the site's today), from the line `frm`."""
+        query = {"from": int(frm), **({"day": day} if day else {})}
+        return self.http("GET", f"{self.site_url}/api/plugin/journal?{urlencode(query)}", None, headers=self._site_headers(), timeout=30)
 
     # ----- updates --------------------------------------------------------------------------------------------------
     def _check_update(self) -> None:

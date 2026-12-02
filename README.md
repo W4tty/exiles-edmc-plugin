@@ -24,6 +24,11 @@ anyone else.
   also run BGS-Tally.
 - **Mining spots that record themselves.** Every spot you mine in the Rhino shows up in your Mining section on
   the ops site.
+- **It works on GeForce Now.** There the game runs on NVIDIA's machine and writes no journal on your PC. Press
+  **Turn on** under **GeForce Now** on the Settings tab, then close EDMC and open it again once: the plugin
+  downloads your journal from Frontier through the ops site, a minute or two behind the game, into a folder EDMC
+  reads, so BGS-Tally and this plugin work as usual. Your Frontier link on the ops site has to be on. When you
+  play on this PC again, press **Turn off** and open EDMC again.
 
 ## What you need
 
@@ -74,6 +79,9 @@ There are no switches. Once paired, the plugin sends:
   squad knows whether you are in the game. It carries your commander's name, where you are, and the versions of
   the game, EDMC and the plugin.
 
+With **GeForce Now** turned on, the plugin also asks the ops site for your journal about once a minute. The site
+reads it from Frontier with your own Frontier link, at most once in 45 seconds.
+
 What never leaves your PC: **chat**, both what you send and what you receive, your **friends list**, and the
 game's music cues. Nothing at all is gathered or sent before you pair.
 
@@ -113,6 +121,7 @@ you ever share EDMC's `config.toml` file, your key is in it, so do not post that
 | `EDMC_Exiles/exiles/journal.py` | the plugin's own read of the journal and Status files, for what EDMC does not hand over |
 | `EDMC_Exiles/exiles/pairing.py` | pairing by code |
 | `EDMC_Exiles/exiles/updater.py` | updates: checks a new version's signature and puts it in place |
+| `EDMC_Exiles/exiles/gfn.py` | GeForce Now: downloads your journal from Frontier through the ops site into a folder EDMC reads |
 | `EDMC_Exiles/exiles/status.py` | which Status entries are worth sending |
 | `EDMC_Exiles/exiles/state.py` | which parts of EDMC's commander state are sent, and when |
 | `EDMC_Exiles/exiles/words.py` | every word the plugin shows |
@@ -120,8 +129,8 @@ you ever share EDMC's `config.toml` file, your key is in it, so do not post that
 | `EDMC_Exiles/version.txt` | the version, which the Settings tab shows too |
 
 The plugin talks to two addresses, both ours: `ops.theexiles.gg` for pairing, missions, wars, your tick, the squad in
-the game and its own updates, and `api.exdb.theexiles.gg`, where your journal goes. EDMC's own window never waits on
-the network.
+the game, its own updates and, with GeForce Now on, your journal from Frontier, and `api.exdb.theexiles.gg`, where
+your journal goes. EDMC's own window never waits on the network.
 
 ## License
 

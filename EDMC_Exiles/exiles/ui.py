@@ -26,7 +26,7 @@ except Exception:   # pragma: no cover
 from .core import ExilesPlugin, show_code
 from .status import decode_flags
 from .words import (AGAINST_US, BAD, CARRY_NOTE, CARRY_TITLE, DETAILS_NOTE, GOOD, IDLE, LAST_EMPTY, PCS_NOTE, PCS_NOTE_ONE, REMOVE, REMOVE_SURE, REMOVING, SENDS,
-                    TICK_EMPTY, WARN, XP_NOTE, ago, alert_words, details_words, link_state, needs_pairing, orders_blocks, orders_words,
+                    TICK_EMPTY, WARN, XP_NOTE, ago, alert_words, details_words, gfn_words, link_state, needs_pairing, orders_blocks, orders_words,
                     pairing_words, pc_when, pcs_rows, session_words, squad_words, tick_day, tick_factions, tick_text, tick_tiles, tick_xp,
                     unpair_words, version_words, war_card, war_words, carry_tiles, carry_words, here_words)
 
@@ -817,7 +817,7 @@ class ExilesWindow(tk.Toplevel):
             p = core.pairing
             what = [core.paired, core.cmdr, bool(core.sender.unauthorized), p.state if p else None, p.code if p else None,
                     session_words(core) is not None, core.sender.last_error, list(version_words(core)),
-                    feed.get("pcs"), core.unpairing, core.unpair_error, self._sure]
+                    feed.get("pcs"), core.unpairing, core.unpair_error, self._sure, list(gfn_words(core))]
         else:
             part = {"orders": [feed.get("orders"), feed.get("wars")],
                     "mytick": [feed.get("myTick"), feed.get("xp"), feed.get("lastTick"), self._tick_last, self.page.width >= TICK_WIDE],
@@ -1243,6 +1243,18 @@ class ExilesWindow(tk.Toplevel):
             note = tk.Label(box, text=SENDS, font=F_SMALL, bg=PANEL, fg=INK_DIM, justify="left", anchor="w")
             note.pack(anchor="w", padx=12, pady=(0, 10))
             self.page.fit(note, 30)
+        gfn, gfn_button = gfn_words(core)
+        if core.paired and gfn:
+            # GeForce Now (0.8.0): the game runs on NVIDIA's machine, so the journal comes from Frontier through the site
+            section(self.page.row(after=4), "GeForce Now")[0].pack(fill="x", pady=(10, 0))
+            box = panel(self.page.row(after=10))
+            box.pack(fill="x")
+            lab = tk.Label(box, text=gfn, font=F_BODY, bg=PANEL, fg=INK, justify="left", anchor="w")
+            lab.pack(anchor="w", padx=12, pady=(8, 4))
+            self.page.fit(lab, 30)
+            row = tk.Frame(box, bg=PANEL)
+            row.pack(anchor="w", padx=12, pady=(2, 10))
+            chip(row, gfn_button, command=self._gfn_switch, active=core.gfn_on, bg=PANEL).pack(side="left")
         rows = pcs_rows(feed) if core.paired else None
         if rows:
             # The pilot's paired PCs (0.3.0). An install names no PC, so a row says which one this is and when each was
@@ -1315,6 +1327,10 @@ class ExilesWindow(tk.Toplevel):
                 self.render(force=True)
             except tk.TclError:
                 pass
+
+    def _gfn_switch(self) -> None:
+        self.core.set_gfn(not self.core.gfn_on)
+        self.render(force=True)
 
     def _pair(self) -> None:
         self.core.begin_pairing()

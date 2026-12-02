@@ -131,8 +131,12 @@ class JournalReader:
                  keep_dir: Path, log: logging.Logger, status: Optional[Callable[[dict], None]] = None,
                  picture: Optional[Callable[[dict], None]] = None, active: Optional[Callable[[], bool]] = None,
                  room: Optional[Callable[[], bool]] = None, never: frozenset = frozenset(),
-                 clock: Callable[[], float] = time.monotonic, wall: Callable[[], float] = time.time):
+                 clock: Callable[[], float] = time.monotonic, wall: Callable[[], float] = time.time,
+                 old_after: Optional[Callable[[], float]] = None):
+        """old_after() -> how old a line must be when read to be sent without waiting for EDMC (OLD_AFTER unless the
+        core says otherwise: on GeForce Now every line is written a minute or two late, 0.8.0)."""
         self._folder = folder
+        self._old_after = old_after or (lambda: OLD_AFTER)
         self._recover = recover
         self._status = status
         self._picture = picture
@@ -435,7 +439,7 @@ class JournalReader:
         when = epoch(stamp)
         if when is None:
             return
-        old = wall - when > OLD_AFTER
+        old = wall - when > self._old_after()
         self._live = not old
         self._last_stamp = stamp
         if f.cmdr and not named:

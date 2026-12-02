@@ -83,12 +83,37 @@ def _journal_dir():
     return None
 
 
+def _edmc_journal_get() -> str:
+    """EDMC's own journal folder setting: "" while it reads the game's usual folder."""
+    try:
+        value = config.get_str("journaldir")
+    except Exception:
+        return ""
+    return "" if not value or str(value) == "None" else str(value)
+
+
+def _edmc_journal_set(folder: str) -> None:
+    """EDMC's own journal folder setting, as its Settings dialog keeps it ("" for the game's usual folder). EDMC takes
+    it up when it starts (GeForce Now, 0.8.0)."""
+    config.set("journaldir", folder or "")
+
+
+def _edmc_reads():
+    """The folder EDMC's journal reader watches right now, or None when EDMC does not say."""
+    try:
+        return getattr(monitor, "currentdir", None)
+    except Exception:
+        return None
+
+
 def plugin_start3(plugin_dir: str) -> str:
     session = new_session() if callable(new_session) else None
     this.core = ExilesPlugin(plugin_dir=Path(plugin_dir), settings=Settings(config), http=make_http(_user_agent(), session),
                              game_running=_game_running, log=logger, version=VERSION, edmc_version=_edmc_version(),
                              download=make_download(_user_agent(), session),
-                             journal_dir=_journal_dir if config is not None else None)
+                             journal_dir=_journal_dir if config is not None else None,
+                             edmc_journal_dir=(_edmc_journal_get, _edmc_journal_set) if config is not None else None,
+                             edmc_reads=_edmc_reads)
     this.core.start()
     # The whole package is loaded now, never piece by piece later. EDMC runs for days, and a newer version copied over
     # it would otherwise be imported half and half the first time a part of it is needed: new code on old words.

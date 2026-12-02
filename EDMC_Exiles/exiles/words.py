@@ -581,6 +581,51 @@ def version_words(core) -> tuple:
     return f"Version {core.version}" + (f". Version {u['latest']} is out." if newer else ""), newer
 
 
+# ----- GeForce Now, on the Settings tab (0.8.0) -------------------------------------------------------------------------
+GFN_OFF = ("For pilots who play Elite on GeForce Now, where the game writes no journal on this PC. Turned on, the plugin "
+           "downloads your journal from Frontier through the ops site, a minute or two behind the game, into a folder EDMC "
+           "reads, so BGS Tally and this plugin work as usual. Leave it off when the game runs on this PC.")
+GFN_RESTART = "Close EDMC and open it again once: EDMC takes up its journal folder when it starts."
+
+
+def _hhmm(stamp: Any) -> Optional[str]:
+    s = str(stamp or "")
+    return s[11:16] if len(s) >= 16 and s[10] == "T" else None
+
+
+def gfn_words(core) -> tuple:
+    """(words, button) for the GeForce Now panel."""
+    g = getattr(core, "gfn", None)
+    if g is None:
+        return None, None
+    if not core.gfn_on:
+        return GFN_OFF, "Turn on"
+    lines = [f"On. Your journal comes from Frontier through the ops site into {g.folder}."]
+    if core.gfn_reading() is False:
+        lines.append(GFN_RESTART)
+    if g.trouble:
+        lines.append(f"Not downloading: {g.trouble}")
+    elif g.counts.get("asked"):
+        bit = f"{g.counts.get('written', 0):,} line{'' if g.counts.get('written', 0) == 1 else 's'} written since EDMC started"
+        newest = _hhmm(g.newest)
+        lines.append(bit + (f", the newest from {newest} UTC." if newest else "."))
+    else:
+        lines.append("Asking the ops site for your journal.")
+    return " ".join(lines), "Turn off"
+
+
+def gfn_lines(core) -> list:
+    """The GeForce Now download as one line for the details, while it is on; none while it is off."""
+    g = getattr(core, "gfn", None)
+    if g is None or not core.gfn_on:
+        return []
+    c = g.counts
+    reading = core.gfn_reading()
+    return [f"GeForce Now download: on, {c.get('asked', 0):,} asks, {c.get('written', 0):,} lines written, {c.get('skipped', 0):,} had already, "
+            f"newest {g.newest or 'none yet'}, EDMC reads the folder: {'yes' if reading else 'not yet' if reading is False else 'unknown'}"
+            + (f", trouble: {g.trouble}" if g.trouble else "")]
+
+
 # ----- the paired PCs, on the Settings tab (0.3.0) -------------------------------------------------------------------------
 # An install names no PC (its id is sixteen random characters), so a row says what tells two apart: whether it is the
 # one in front of the pilot, when it was paired and when the squad's database last heard from it.
@@ -658,6 +703,7 @@ def details_words(core, now: Optional[datetime] = None) -> str:
         f"{c.get('status', 0):,} status, {c.get('state', 0):,} state, {c.get('heartbeats', 0):,} heartbeats",
         f"Kept on this PC: {kept} batch{'' if kept == 1 else 'es'}. Set aside: {c.get('refused', 0)}. Errors: {c.get('errors', 0)}",
         *journal_words(core),
+        *gfn_lines(core),
         f"Last trouble: {s.last_error or 'none'}",
         "Site: " + (core.feed_error if core.feed_error else f"read {ago(feed.get('at'), now)}" if feed.get("at") else "not read yet"),
     ]
