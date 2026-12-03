@@ -586,6 +586,12 @@ GFN_OFF = ("For pilots who play Elite on GeForce Now, where the game writes no j
            "downloads your journal from Frontier through the ops site, a minute or two behind the game, into a folder EDMC "
            "reads, so BGS Tally and this plugin work as usual. Leave it off when the game runs on this PC.")
 GFN_RESTART = "Close EDMC and open it again once: EDMC takes up its journal folder when it starts."
+# turned off while EDMC still reads the download folder: it takes up the game's own folder only when it starts (0.8.1)
+GFN_OFF_RESTART = "Turned off. Close EDMC and open it again once, so it reads the game's own journal folder again."
+# BGS Tally sorts trade by demand from the game's Market.json, which Frontier does not keep: its detailed trade report
+# would put every sale at zero demand and leave purchases blank, while its plain report adds them up right (0.9.0)
+GFN_TALLY_TIP = ("BGS Tally: press Latest BGS Tally and untick Show Detailed Trade under Discord Options. Frontier keeps "
+                 "no market file, so Tally would put every sale at zero demand and leave purchases blank.")
 
 
 def _hhmm(stamp: Any) -> Optional[str]:
@@ -599,7 +605,7 @@ def gfn_words(core) -> tuple:
     if g is None:
         return None, None
     if not core.gfn_on:
-        return GFN_OFF, "Turn on"
+        return (f"{GFN_OFF_RESTART} {GFN_OFF}" if core.gfn_reading() is True else GFN_OFF), "Turn on"
     lines = [f"On. Your journal comes from Frontier through the ops site into {g.folder}."]
     if core.gfn_reading() is False:
         lines.append(GFN_RESTART)
@@ -611,7 +617,21 @@ def gfn_words(core) -> tuple:
         lines.append(bit + (f", the newest from {newest} UTC." if newest else "."))
     else:
         lines.append("Asking the ops site for your journal.")
+    # every commander linked on the ops site (0.9.0): their names, and the one that needs the pilot
+    names = gfn_names(g)
+    if len(names) > 1:
+        lines.append(f"Commanders: {', '.join(names)}.")
+    if not g.trouble:
+        lines.extend(words if words.endswith(".") else f"{words}." for _, words in getattr(g, "alt_trouble", []) or [])
+    lines.append(GFN_TALLY_TIP)
     return " ".join(lines), "Turn off"
+
+
+def gfn_names(g) -> list:
+    """The commanders the download reads, the main first, by the names the ops site gave (0.9.0)."""
+    places = getattr(g, "places", None) or {"main": None}
+    names = getattr(g, "names", None) or {}
+    return [names.get(cid) or ("your main" if cid == "main" else "another commander") for cid in places]
 
 
 def gfn_lines(core) -> list:
@@ -623,6 +643,7 @@ def gfn_lines(core) -> list:
     reading = core.gfn_reading()
     return [f"GeForce Now download: on, {c.get('asked', 0):,} asks, {c.get('written', 0):,} lines written, {c.get('skipped', 0):,} had already, "
             f"newest {g.newest or 'none yet'}, EDMC reads the folder: {'yes' if reading else 'not yet' if reading is False else 'unknown'}"
+            + (f", commanders {len(getattr(g, 'places', None) or {'main': None})}" if len(getattr(g, "places", None) or {}) > 1 else "")
             + (f", trouble: {g.trouble}" if g.trouble else "")]
 
 

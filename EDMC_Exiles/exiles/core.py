@@ -679,9 +679,10 @@ class ExilesPlugin:
     def _old_after(self) -> float:
         return GFN_OLD_AFTER if self.gfn_on else OLD_AFTER
 
-    def _ask_journal(self, day: Optional[str], frm: int) -> tuple:
-        """One ask of the ops site for the pilot's journal of a day (None: the site's today), from the line `frm`."""
-        query = {"from": int(frm), **({"day": day} if day else {})}
+    def _ask_journal(self, day: Optional[str], frm: int, cmdr: Optional[str] = None) -> tuple:
+        """One ask of the ops site for the pilot's journal of a day (None: the site's today), from the line `frm`; for
+        another commander than the main, by the id the site gave it (0.9.0)."""
+        query = {"from": int(frm), **({"day": day} if day else {}), **({"cmdr": cmdr} if cmdr else {})}
         return self.http("GET", f"{self.site_url}/api/plugin/journal?{urlencode(query)}", None, headers=self._site_headers(), timeout=30)
 
     # ----- updates --------------------------------------------------------------------------------------------------

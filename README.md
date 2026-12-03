@@ -28,7 +28,10 @@ anyone else.
   **Turn on** under **GeForce Now** on the Settings tab, then close EDMC and open it again once: the plugin
   downloads your journal from Frontier through the ops site, a minute or two behind the game, into a folder EDMC
   reads, so BGS-Tally and this plugin work as usual. Your Frontier link on the ops site has to be on. When you
-  play on this PC again, press **Turn off** and open EDMC again.
+  play on this PC again, press **Turn off** and open EDMC again. More than one commander? Each is a Frontier account
+  of its own: link each one on the ops site (Cmdr, Settings, Other commanders) and the plugin downloads the journal of
+  whichever one you fly. In BGS-Tally, press **Latest BGS Tally** and untick **Show Detailed Trade** under Discord
+  Options: Frontier keeps no market file, so BGS-Tally would put every sale at zero demand and leave purchases blank.
 
 ## What you need
 
@@ -80,7 +83,8 @@ There are no switches. Once paired, the plugin sends:
   the game, EDMC and the plugin.
 
 With **GeForce Now** turned on, the plugin also asks the ops site for your journal about once a minute. The site
-reads it from Frontier with your own Frontier link, at most once in 45 seconds.
+reads it from Frontier with your own Frontier link, at most once in 45 seconds. With other commanders linked, the one
+you fly is asked once a minute and the others every five minutes.
 
 What never leaves your PC: **chat**, both what you send and what you receive, your **friends list**, and the
 game's music cues. Nothing at all is gathered or sent before you pair.
