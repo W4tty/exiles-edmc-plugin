@@ -21,6 +21,7 @@ from . import updater
 from .gfn import GfnJournal, default_folder
 from .journal import OLD_AFTER, READ_FROM_FILE, READ_KEY, JournalReader, epoch
 from .pairing import Pairing
+from .route import ARRIVALS, RouteFollower
 from .sender import Sender
 from .state import StateTracker
 from .status import STAMPED, WHERE_FRESH, WHERE_KEY, StatusThrottle, status_words, where_from_status
@@ -188,6 +189,10 @@ class ExilesPlugin:
         self._edmc_reads = edmc_reads
         self.gfn = GfnJournal(folder=Path(gfn_folder) if gfn_folder is not None else default_folder(), ask=self._ask_journal,
                               on=lambda: self.paired and self.gfn_on, log=log, notify=self._from_worker, clock=clock, wall=wall)
+        # A neutron trip plotted on the ops site (route.py, 0.10.0): the site is told every arrival, and names the
+        # next stop when the system is one of the trip's
+        self.route = RouteFollower(ask=self._ask_route, log=log, notify=self._from_worker,
+                                   on=lambda: self.paired and not self.feed_refused, clock=clock, wall=wall)
 
     # ----- lifecycle ------------------------------------------------------------------------------------------------
     @property
@@ -228,6 +233,7 @@ class ExilesPlugin:
         if self.journal:
             self.journal.start()
         self.gfn.start()
+        self.route.start()
 
     def stop(self) -> None:
         """EDMC is closing: a last word to EXDB (the game may still run, so only `closing`), then the sender winds up."""
@@ -241,6 +247,7 @@ class ExilesPlugin:
             except Exception as e:
                 self.log.info(f"closing heartbeat not sent: {e.__class__.__name__}")
         self.gfn.stop()
+        self.route.stop()
         if self.journal:
             self.journal.stop()       # before the sender: what it still held goes out with the rest
         self.sender.stop()
@@ -289,6 +296,8 @@ class ExilesPlugin:
             self.feed_soon()
         elif self.paired and name in STRIP_KILLS:
             self.feed_after_kill()
+        if name in ARRIVALS:
+            self.route.arrived(entry)       # a stop of a trip plotted on the ops site: the next one is copied (0.10.0)
         self._from_worker("entry", name)
 
     def stamped(self, entry: dict) -> dict:
@@ -346,6 +355,8 @@ class ExilesPlugin:
             if where:
                 event[WHERE_KEY] = where
         self.sender.add_event(event, cmdr or self.cmdr)
+        if entry.get("event") in ARRIVALS:
+            self.route.arrived(entry)       # one written long ago is left alone there
         self._from_worker("entry", entry.get("event"))
 
     def _status_from_file(self, entry: dict) -> None:
@@ -761,6 +772,11 @@ class ExilesPlugin:
     def _site_headers(self) -> dict:
         token = self.settings.get("site_token")
         return {**self._ua_headers(), **({"Authorization": f"Bearer {token}"} if token else {})}
+
+    def _ask_route(self, system: str) -> tuple:
+        """Tell the site the system the pilot arrived in (route.py). It answers with the next stop of the trip the
+        system is a stop of, or that it is none."""
+        return self.http("POST", f"{self.site_url}/api/plugin/route/arrived", {"system": system}, headers=self._site_headers(), timeout=10)
 
     def _post_exdb(self, path: str, body: dict, timeout: float = 20) -> tuple:
         key = self.settings.get("exdb_key")

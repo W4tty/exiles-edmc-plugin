@@ -16,7 +16,7 @@ import tkinter as tk
 import webbrowser
 from pathlib import Path
 from tkinter import font as tkfont
-from typing import Optional
+from typing import Any, Optional
 
 try:
     from theme import theme   # type: ignore  (EDMC's themes)
@@ -28,7 +28,7 @@ from .status import decode_flags
 from .words import (AGAINST_US, BAD, CARRY_NOTE, CARRY_TITLE, DETAILS_NOTE, GOOD, IDLE, LAST_EMPTY, PCS_NOTE, PCS_NOTE_ONE, REMOVE, REMOVE_SURE, REMOVING, SENDS,
                     TICK_EMPTY, WARN, XP_NOTE, ago, alert_words, details_words, gfn_words, link_state, needs_pairing, orders_blocks, orders_words,
                     pairing_words, pc_when, pcs_rows, session_words, squad_words, tick_day, tick_factions, tick_text, tick_tiles, tick_xp,
-                    unpair_words, version_words, war_card, war_words, carry_tiles, carry_words, here_words)
+                    unpair_words, version_words, war_card, war_words, carry_tiles, carry_words, here_words, route_words)
 
 DRAIN_EVERY_MS = 500
 LIVE_EVERY_MS = 20_000          # how often the window says its times again ("12 min ago")
@@ -155,21 +155,26 @@ class Strip:
         self.here_name.grid(row=3, column=0, sticky="nw")
         self.here = tk.Label(lines, text="", anchor="w", justify="left")
         self.here.grid(row=3, column=1, sticky="w")
+        # a neutron trip plotted on the ops site (0.10.0): the next stop, copied for the galaxy map (words.route_words)
+        self.route_name = tk.Label(lines, text="Route:", anchor="w")
+        self.route_name.grid(row=4, column=0, sticky="nw")
+        self.route = tk.Label(lines, text="", anchor="w", justify="left")
+        self.route.grid(row=4, column=1, sticky="w")
         self.carry_name = tk.Label(lines, text="Hand in:", anchor="w")
-        self.carry_name.grid(row=4, column=0, sticky="nw")
+        self.carry_name.grid(row=5, column=0, sticky="nw")
         self.carry = tk.Label(lines, text="", anchor="w", justify="left")
-        self.carry.grid(row=4, column=1, sticky="w")
+        self.carry.grid(row=5, column=1, sticky="w")
         # the orders have a line only while they are new to the pilot (0.3.0); opening the Missions tab takes it away
         self.orders_name = tk.Label(lines, text="Missions:", anchor="w")
-        self.orders_name.grid(row=5, column=0, sticky="nw")
+        self.orders_name.grid(row=6, column=0, sticky="nw")
         self.orders_line = tk.Label(lines, text="", anchor="w", justify="left")
-        self.orders_line.grid(row=5, column=1, sticky="w")
+        self.orders_line.grid(row=6, column=1, sticky="w")
         self.alert_name = tk.Label(lines, text="Ship:", anchor="w")
-        self.alert_name.grid(row=6, column=0, sticky="nw")
+        self.alert_name.grid(row=7, column=0, sticky="nw")
         self.alert = tk.Label(lines, text="", anchor="w", justify="left")
-        self.alert.grid(row=6, column=1, sticky="w")
-        for widget in (self.war_name, self.war, self.nudge, self.here_name, self.here, self.carry_name, self.carry, self.orders_name,
-                       self.orders_line, self.alert_name, self.alert):
+        self.alert.grid(row=7, column=1, sticky="w")
+        for widget in (self.war_name, self.war, self.nudge, self.here_name, self.here, self.route_name, self.route, self.carry_name,
+                       self.carry, self.orders_name, self.orders_line, self.alert_name, self.alert):
             widget.grid_remove()
         if self.mark is not None:
             self.name.grid_remove()             # the emblem says whose lines these are
@@ -181,7 +186,7 @@ class Strip:
         # read on a dark Windows style, so a word is a hand only while the pointer is over it, and it takes the colour
         # and the face EDMC's theme gives the other lines, underlined (_dress).
         self.link_row = tk.Frame(lines)
-        self.link_row.grid(row=7, column=1, sticky="w", pady=(1, 2))
+        self.link_row.grid(row=8, column=1, sticky="w", pady=(1, 2))
         self.link_font = tkfont.Font(self.frame, font=self.status.cget("font"))
         self.link_font.configure(underline=True)
         self._dressed: Optional[tuple] = None
@@ -195,7 +200,7 @@ class Strip:
             self._wrap = max(120, sum(lab.winfo_reqwidth() + LINK_GAP for lab in self.links.values()) - self._edge)
         except Exception:
             self._wrap = FIRST_WRAP
-        for lab in (self.war, self.nudge, self.orders_line, self.alert):
+        for lab in (self.war, self.nudge, self.route, self.orders_line, self.alert):
             lab.configure(wraplength=self._wrap)
         self.status.configure(wraplength=max(100, self._wrap - DOT_ROOM))
         self.frame.bind("<Configure>", self._fit)
@@ -253,7 +258,8 @@ class Strip:
         newer = core.update.get("latest") if core.update and core.update.get("newer") and not core.update.get("installed") else None
         orders = orders_words(core)
         here, carry = here_words(core), carry_words(core)
-        want = (level, words, line, nudge, here, carry, orders, alert, on_foot, core.paired, needs_pair, newer)
+        route = route_words(core)
+        want = (level, words, line, nudge, here, route, carry, orders, alert, on_foot, core.paired, needs_pair, newer)
         if want == self._shown:
             return
         self._shown = want
@@ -265,6 +271,7 @@ class Strip:
             self._row(f"War: {line}" if line else None, None, self.war)
             self._row(nudge if line else None, None, self.nudge)
             self._row(f"Here: {here}" if here else None, None, self.here)
+            self._row(f"Route: {route}" if route else None, None, self.route)
             self._row(f"Hand in: {carry}" if carry else None, None, self.carry)
             self._row(f"Missions: {orders}" if orders else None, None, self.orders_line)
             self._row(f"{whose}: {alert[:1].lower()}{alert[1:]}" if alert else None, None, self.alert)
@@ -272,6 +279,7 @@ class Strip:
             self._row(line, self.war_name, self.war)
             self._row(nudge if line else None, None, self.nudge)
             self._row(here, self.here_name, self.here)
+            self._row(f"{route[:1].upper()}{route[1:]}" if route else None, self.route_name, self.route)
             self._row(carry, self.carry_name, self.carry)
             self._row(orders, self.orders_name, self.orders_line)
             self.alert_name.configure(text=f"{whose}:")
@@ -286,6 +294,20 @@ class Strip:
             if core.paired or key == "settings":
                 lab.pack(side="left", padx=(0, LINK_GAP))
         self.links["settings"].configure(text=f"Update {newer}" if newer else "Settings")
+
+    def _route_word(self, route: Any) -> None:
+        """The site named the next stop of the pilot's trip (route.py): its name goes on the clipboard, ready for the
+        galaxy map's search box, and the strip's Route line says so. Done here, on EDMC's own thread; the one place
+        the plugin writes the clipboard without a click, and only in a system that is a stop of the pilot's own trip."""
+        try:
+            name = route.get("next") if isinstance(route, dict) else None
+            self.core.route.copied = to_clipboard(self.frame, name) if isinstance(name, str) and name else None
+        except Exception as e:      # the clipboard is somebody else's: the line then names the stop without "copied"
+            self.core.route.copied = False
+            try:
+                self.core.log.info(f"route: the next stop was not copied ({e.__class__.__name__})")
+            except Exception:
+                pass
 
     @staticmethod
     def _row(words: Optional[str], name: Optional[tk.Label], value: tk.Label) -> None:
@@ -416,8 +438,11 @@ class Strip:
         changed = False
         try:
             while True:
-                self.core.ui_queue.get_nowait()
+                item = self.core.ui_queue.get_nowait()
                 changed = True
+                # whatever is on the queue only says something changed; a trip's next stop is also copied (0.10.0)
+                if isinstance(item, tuple) and len(item) == 2 and item[0] == "route":
+                    self._route_word(item[1])
         except queue.Empty:
             pass
         try:
@@ -1236,6 +1261,9 @@ class ExilesWindow(tk.Toplevel):
         row.pack(anchor="w", padx=12, pady=(2, 10))
         if button:
             chip(row, button, command=self._pair, bg=PANEL).pack(side="left")
+        if waiting and p.code:
+            # the code for the site's box without typing it (0.10.0)
+            chip(row, "Copy code", command=self._copy_code, bg=PANEL).pack(side="left", padx=(0, 8))
         if waiting:
             chip(row, "Cancel", command=self._cancel, bg=PANEL).pack(side="left")
         if not core.paired:
@@ -1305,6 +1333,12 @@ class ExilesWindow(tk.Toplevel):
 
     def _copy_details(self) -> None:
         self._copy(details_words(self.core), "Copied the details")
+
+    def _copy_code(self) -> None:
+        """The pairing code as it is shown (ABC-DEF): the site's box takes it with or without the dash."""
+        p = self.core.pairing
+        if p and p.state == "waiting" and p.code:
+            self._copy(show_code(p.code), "Copied the code")
 
     def _remove(self, key: int) -> None:
         """Remove a paired PC: the first press asks, a second within SURE_FOR seconds does it."""

@@ -20,6 +20,10 @@ anyone else.
   text for Discord.
 - **Squad.** Who is in the game right now, where, and what they are doing. Click a system's name to copy it for
   the galaxy map.
+- **It follows your neutron route.** Plot a long trip on the ops site (Routes, then Neutron) while you are signed
+  in. Each time you arrive at a stop of that trip, the name of the next stop is on your clipboard, ready to paste
+  into the galaxy map, the strip says so, and the page ticks the stop by itself. Anywhere else your clipboard is
+  left alone.
 - **It counts for squad XP.** With the plugin running, your work is scored from your journal, whether or not you
   also run BGS-Tally.
 - **Mining spots that record themselves.** Every spot you mine in the Rhino shows up in your Mining section on
@@ -57,9 +61,10 @@ When it is in the right place, this file exists:
 
 Once on each PC. There is no key to copy.
 
-1. Click **Pair** on the strip. It shows a code like `ABC-DEF`, good for ten minutes.
+1. Click **Pair** on the strip. It shows a code like `ABC-DEF`, good for ten minutes. **Copy code** puts it on
+   your clipboard.
 2. Sign in on the [ops site](https://ops.theexiles.gg), open **Cmdr**, press **Settings** beside **Sign out**,
-   and type the code into the **Exiles plugin** card.
+   and type or paste the code into the **Exiles plugin** card.
 3. A few seconds later the strip says **Connected**.
 
 Only ever type a code that your own EDMC is showing you. A code somebody else hands you would pair their PC as
@@ -81,6 +86,9 @@ There are no switches. Once paired, the plugin sends:
 - **A heartbeat**: once a minute while the game runs and every five minutes while only EDMC is open, so the
   squad knows whether you are in the game. It carries your commander's name, where you are, and the versions of
   the game, EDMC and the plugin.
+
+After every jump and every login the plugin also tells the ops site the system you arrived in, so the site can name
+the next stop of a neutron trip you plotted there. It is the same system your journal names a few seconds later.
 
 With **GeForce Now** turned on, the plugin also asks the ops site for your journal about once a minute. The site
 reads it from Frontier with your own Frontier link, at most once in 45 seconds. With other commanders linked, the one
@@ -126,6 +134,7 @@ you ever share EDMC's `config.toml` file, your key is in it, so do not post that
 | `EDMC_Exiles/exiles/pairing.py` | pairing by code |
 | `EDMC_Exiles/exiles/updater.py` | updates: checks a new version's signature and puts it in place |
 | `EDMC_Exiles/exiles/gfn.py` | GeForce Now: downloads your journal from Frontier through the ops site into a folder EDMC reads |
+| `EDMC_Exiles/exiles/route.py` | a neutron trip plotted on the ops site: tells the site where you arrived and gets the next stop to copy |
 | `EDMC_Exiles/exiles/status.py` | which Status entries are worth sending |
 | `EDMC_Exiles/exiles/state.py` | which parts of EDMC's commander state are sent, and when |
 | `EDMC_Exiles/exiles/words.py` | every word the plugin shows |
@@ -133,8 +142,8 @@ you ever share EDMC's `config.toml` file, your key is in it, so do not post that
 | `EDMC_Exiles/version.txt` | the version, which the Settings tab shows too |
 
 The plugin talks to two addresses, both ours: `ops.theexiles.gg` for pairing, missions, wars, your tick, the squad in
-the game, its own updates and, with GeForce Now on, your journal from Frontier, and `api.exdb.theexiles.gg`, where
-your journal goes. EDMC's own window never waits on the network.
+the game, the next stop of your neutron trip, its own updates and, with GeForce Now on, your journal from Frontier,
+and `api.exdb.theexiles.gg`, where your journal goes. EDMC's own window never waits on the network.
 
 ## License
 

@@ -175,6 +175,22 @@ def carry_words(core) -> Optional[str]:
     return f"{' and '.join(bits)} for us" if bits else None
 
 
+def route_words(core) -> Optional[str]:
+    """The strip's line for a neutron trip plotted on the ops site (0.10.0): the next stop, and that its name is on
+    the clipboard once it is. Nothing when no trip of the pilot's holds the system they last arrived in, or when that
+    was long ago."""
+    follower = getattr(core, "route", None)
+    r = follower.shown() if follower is not None else None
+    if not r:
+        return None
+    if r.get("done") or not r.get("next"):
+        return f"you are in {r['to']}, the trip is done."
+    where = f"{r['at'] + 1} of {r['of']}, to {r['to']}"
+    if follower.copied:
+        return f"next stop copied: {r['next']} ({where})"
+    return f"next stop {r['next']} ({where})"
+
+
 def here_words(core) -> Optional[str]:
     """The strip's line for the system the pilot is in, from the site's read of it (feed.here): our faction's
     influence there and how it moved since the tick, its state, whether it holds the system, and whether the orders
@@ -542,7 +558,7 @@ def pairing_words(core) -> tuple:
     p = core.pairing
     waiting = bool(p and p.state == "waiting")
     if waiting and p.code:
-        return "Sign in on the ops site, open Cmdr, then Settings, and type this code. It is good for ten minutes.", None
+        return "Sign in on the ops site, open Cmdr, then Settings, and type or paste this code. It is good for ten minutes.", None
     if waiting:
         return "Asking the site for a code.", None
     if core.paired:
