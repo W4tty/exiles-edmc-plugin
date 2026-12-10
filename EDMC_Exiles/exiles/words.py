@@ -334,6 +334,32 @@ def orders_blocks(words: Any, marked: bool = True) -> list:
     return out
 
 
+def name_parts(words: str, names: Any) -> list:
+    """`words` cut where one of `names` stands whole, as the ops site finds the systems in the orders it links
+    (public/markdown.js, mdNameRegex): any case, never inside a longer word or number, the longest name first so
+    "Midgard 7 a" wins over "Midgard". [(text, name or None)], the name in the list's own spelling (0.10.1)."""
+    canon: dict = {}
+    for n in names if isinstance(names, list) else []:
+        n = n.strip() if isinstance(n, str) else ""
+        if n and len(n) <= 80:
+            canon.setdefault(n.lower(), n)
+    if not words:
+        return []
+    if not canon:
+        return [(words, None)]
+    rx = re.compile(r"(?<![A-Za-z0-9])(?:" + "|".join(re.escape(n) for n in sorted(canon.values(), key=len, reverse=True)) + r")(?![A-Za-z0-9])",
+                    re.IGNORECASE)
+    out, last = [], 0
+    for m in rx.finditer(words):
+        if m.start() > last:
+            out.append((words[last:m.start()], None))
+        out.append((m.group(0), canon.get(m.group(0).lower(), m.group(0))))
+        last = m.end()
+    if last < len(words):
+        out.append((words[last:], None))
+    return out
+
+
 # Said on the My tick tab while it has no tile to show (0.2.7). The line it had, "Nothing for our factions yet this
 # tick.", told a pilot nothing of what the tab is for, and was wrong besides: the tiles count the pilot's work for any
 # faction.

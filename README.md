@@ -18,8 +18,9 @@ anyone else.
   then what you have handed in since the last tick, sorted by the faction it was for, ours on top, with your
   squad XP beside it. Last tick shows the one before and the XP it paid. Copy puts the tick on the clipboard as
   text for Discord.
-- **Squad.** Who is in the game right now, where, and what they are doing. Click a system's name to copy it for
-  the galaxy map.
+- **Squad.** Who is in the game right now, where, and what they are doing.
+- **Every system's name is a link.** On Missions, My tick and Squad, a click on a system's name opens it on the
+  ops site. Point at the name and a small ⧉ shows beside it: click that to copy the name for the galaxy map.
 - **It follows your neutron route.** Plot a long trip on the ops site (Routes, then Neutron) while you are signed
   in. Each time you arrive at a stop of that trip, the name of the next stop is on your clipboard, ready to paste
   into the galaxy map, the strip says so, and the page ticks the stop by itself. Anywhere else your clipboard is

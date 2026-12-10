@@ -36,7 +36,7 @@ import logging
 import os
 import threading
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -82,6 +82,18 @@ def stamp_seconds(stamp: Any) -> Optional[float]:
         return datetime.strptime(str(stamp), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
     except (TypeError, ValueError):
         return None
+
+
+def day_after(day: Any, days: int = 1) -> Optional[str]:
+    """The day this many days after a day of the site's (2026-12-09), or None for what is no day."""
+    try:
+        return (datetime.strptime(str(day), "%Y-%m-%d") + timedelta(days=days)).strftime("%Y-%m-%d")
+    except (TypeError, ValueError):
+        return None
+
+
+def is_day(value: Any) -> bool:
+    return isinstance(value, str) and day_after(value, 0) == value
 
 
 def new_place() -> dict:
@@ -455,9 +467,12 @@ class GfnJournal:
                 wait = BUSY_WAIT
             return max(SOON, min(wait, QUIET))
         if status == 400 and place["day"]:
-            # the day is no longer one the site reads: on to the site's today (a day's end carries on in the same file)
-            today = a.get("today")
-            place["day"] = today if isinstance(today, str) and len(today) == 10 else None
+            # the day is no longer one the site reads: on to the oldest one it does (0.10.1: the days Frontier keeps,
+            # about 25; a site from before reads today and yesterday and says only its today), else to its today. A
+            # day's end carries on in the same file.
+            today = a.get("today") if is_day(a.get("today")) else None
+            oldest = a.get("oldest") if is_day(a.get("oldest")) else day_after(today, -1)
+            place["day"] = oldest if today and oldest and place["day"] < oldest <= today else today
             place["count"], place["turned_at"] = 0, None
             self.save()
             return SOON
@@ -496,12 +511,17 @@ class GfnJournal:
             place["paging"] = True
             self.save()
             return SOON
-        if isinstance(today, str) and place["day"] and today > place["day"]:
-            # the day has turned at the site: on to the new day once Frontier has the old one whole, or after a wait
+        if is_day(today) and place["day"] and today > place["day"]:
+            # the day has turned at the site: on to the next day, a day at a time (0.10.1). Straight to today, as until
+            # then, left out every day between: the days Frontier could not be read (9 Dec 2026, its companion service
+            # gone for a day and more), and with them the play of every commander that was not the main, which only this
+            # reads. From yesterday, once Frontier has it whole or after a wait; from a day before that at once: Frontier's
+            # copy of it is all there will be.
+            later = min(day_after(place["day"]) or today, today)
             if place["turned_at"] is None:
                 place["turned_at"] = self._clock()
-            if a.get("status") == 200 or self._clock() - place["turned_at"] >= TURN_WAIT:
-                place["day"], place["count"], place["turned_at"] = today, 0, None
+            if a.get("status") == 200 or later < today or self._clock() - place["turned_at"] >= TURN_WAIT:
+                place["day"], place["count"], place["turned_at"] = later, 0, None
                 self.save()
                 return SOON
         self.save()

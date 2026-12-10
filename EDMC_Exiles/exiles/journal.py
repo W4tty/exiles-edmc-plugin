@@ -269,15 +269,15 @@ class JournalReader:
         self._file, self._next, self._scanned, self._from_end = None, None, None, True
 
     # ----- which file -------------------------------------------------------------------------------------------------
-    def _newest(self) -> Optional[Path]:
-        """The journal file the game made last, as EDMC picks it."""
+    def _journals(self) -> list:
+        """Every journal file in the folder as (when it was made, its name, its path), in no order."""
         try:
             folder = self._folder()
         except Exception:
             folder = None
         if not folder:
-            return None
-        best, best_key = None, None
+            return []
+        out = []
         try:
             with os.scandir(folder) as found:
                 for f in found:
@@ -287,12 +287,24 @@ class JournalReader:
                         st = f.stat()
                     except OSError:
                         continue
-                    key = (getattr(st, "st_birthtime", None) or st.st_ctime, f.name)
-                    if best_key is None or key > best_key:
-                        best, best_key = Path(f.path), key
+                    out.append((getattr(st, "st_birthtime", None) or st.st_ctime, f.name, Path(f.path)))
         except OSError:
-            return None
-        return best
+            return []
+        return out
+
+    def _newest(self) -> Optional[Path]:
+        """The journal file the game made last, as EDMC picks it."""
+        found = self._journals()
+        return max(found)[2] if found else None
+
+    def _after(self, path: Path) -> Optional[Path]:
+        """The journal file made next after this one (0.10.1), or None. Several files can be made at once: the GeForce
+        Now download writes a file a session, and catching up on days Frontier could not be read it writes many in
+        a minute. Taken newest first, as EDMC takes them, those between would never be read."""
+        found = self._journals()
+        mine = next((f for f in found if f[2] == path), None)
+        later = [f for f in found if mine is not None and f[:2] > mine[:2]]
+        return min(later)[2] if later else None
 
     def _follow(self, now: float) -> None:
         if self._scanned is not None and now - self._scanned < SCAN_EVERY:
@@ -305,7 +317,7 @@ class JournalReader:
         if self._file is None:
             self._open(newest, first=True)
         elif newest != self._file.path:
-            self._next = newest
+            self._next = self._after(self._file.path) or newest
 
     def _open(self, path: Path, first: bool = False) -> None:
         """Start on a journal file: where the last run left it when it is the same file, at its end after a pairing,
@@ -399,6 +411,7 @@ class JournalReader:
                 self._eof = True
                 if self._next is not None:
                     self._open(self._next)
+                    self._scanned = None                     # and the one after it is looked for at the next round
                     continue
                 return
             try:

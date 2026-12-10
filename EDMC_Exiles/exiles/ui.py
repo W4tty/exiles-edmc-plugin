@@ -17,6 +17,7 @@ import webbrowser
 from pathlib import Path
 from tkinter import font as tkfont
 from typing import Any, Optional
+from urllib.parse import quote
 
 try:
     from theme import theme   # type: ignore  (EDMC's themes)
@@ -26,7 +27,7 @@ except Exception:   # pragma: no cover
 from .core import ExilesPlugin, show_code
 from .status import decode_flags
 from .words import (AGAINST_US, BAD, CARRY_NOTE, CARRY_TITLE, DETAILS_NOTE, GOOD, IDLE, LAST_EMPTY, PCS_NOTE, PCS_NOTE_ONE, REMOVE, REMOVE_SURE, REMOVING, SENDS,
-                    TICK_EMPTY, WARN, XP_NOTE, ago, alert_words, details_words, gfn_words, link_state, needs_pairing, orders_blocks, orders_words,
+                    TICK_EMPTY, WARN, XP_NOTE, ago, alert_words, details_words, gfn_words, link_state, name_parts, needs_pairing, orders_blocks, orders_words,
                     pairing_words, pc_when, pcs_rows, session_words, squad_words, tick_day, tick_factions, tick_text, tick_tiles, tick_xp,
                     unpair_words, version_words, war_card, war_words, carry_tiles, carry_words, here_words, route_words)
 
@@ -35,7 +36,12 @@ LIVE_EVERY_MS = 20_000          # how often the window says its times again ("12
 COPIED_FOR = 3.0                # seconds the foot says what was copied
 SURE_FOR = 6.0                  # seconds the second press of Remove has, after the first
 REMEMBER_AFTER_MS = 1500        # the window's place is kept this long after it was last moved or sized
-COPY_HINT = "Click a system's name to copy it for the galaxy map."
+COPY_HINT = "Click a system to open it on the ops site, \u29c9 copies it."
+COPY_MARK, COPY_OK, COPY_FAIL = "\u29c9", "\u2713", "\u2715"     # as the ops site's copy button (public/app.js)
+MARK_BACK_MS = 900              # how long the mark says how a copy went, as long as the site's button does
+MARK_ROOM = 16                  # what a name's mark takes beside it, kept clear where a name wraps to the page's width
+FLOAT_STAYS_MS = 300            # a mark over the orders stays this long after the pointer left its name, to be reached
+URI_SAFE = "-_.!~*'()"          # what encodeURIComponent leaves as it is: a system's address as the site writes it
 TICK_WIDE = 500                 # a page this wide gives a faction's standing a column of its own on the My tick tab
 FACTION_WRAP = 170              # where a system's name wraps in a faction's card on a wide page
 STANDING_WRAP = 120             # and its standing there: a long state goes onto a second line, so the work keeps its room
@@ -53,6 +59,20 @@ def to_clipboard(widget, words: str) -> bool:
         return True
     except tk.TclError:
         return False
+
+
+def open_site(url: str) -> bool:
+    """Open this address in the pilot's browser. The one place the window does, so the tests and the drawing tools,
+    which run on a PC someone is using, can stand a list in for it."""
+    try:
+        return bool(webbrowser.open(url))
+    except Exception:
+        return False
+
+
+def system_url(site: str, name: str) -> str:
+    """A system's page on the ops site, the address written as the site writes it (#system/ and the name)."""
+    return f"{site}/#system/{quote(name, safe=URI_SAFE)}"
 
 # ----- the strip: EDMC's own look ---------------------------------------------------------------------------------------
 DOT = 10
@@ -516,6 +536,209 @@ def dark_title_bar(win) -> None:
         pass
 
 
+def mark_font(font: tuple, share: float = 0.85) -> tuple:
+    """The face for a name's mark: Segoe UI, a little smaller than the name, as the site's button is (0.85 of the
+    name). Euro Caps and Consolas have neither the mark nor the tick; Windows finds both for Segoe UI."""
+    return ("Segoe UI", max(8, int(font[1] * share + 0.5)))
+
+
+class Link:
+    """What every system's name in the window does (0.10.1), the same on every tab and as the ops site's names do: a
+    click on the name opens the system's page on the site, and under the
+    pointer a small mark shows after the name, whose click copies the name for the galaxy map's search and says how
+    that went with a tick for a moment. Until then a click on the name copied it. The name lights under the pointer
+    as it did."""
+
+    def __init__(self, window: "ExilesWindow", name: str, bg: str):
+        self.window, self.name, self.bg = window, name, bg
+        self.mark: Optional[tk.Label] = None
+        self.held = False           # the mark says how a copy went, whatever the pointer does meanwhile
+
+    def _make_mark(self, master, font: tuple) -> tk.Label:
+        mark = tk.Label(master, text=COPY_MARK, font=font, bg=self.bg, fg=self.bg, cursor="hand2", bd=0, padx=1, pady=0)
+        mark.link = self            # a mark, not words: the tests and the drawing tools know it by this
+        mark.bind("<Enter>", lambda e: self.show(on_mark=True))
+        mark.bind("<Leave>", self._left)
+        mark.bind("<Button-1>", lambda e: self.copy())
+        return mark
+
+    def show(self, on_mark: bool = False) -> None:
+        self._light(True)
+        if not self.held:
+            self.mark.configure(fg=HUD if on_mark else INK_DIM)
+        self._raise_mark()
+
+    def hide(self) -> None:
+        self._light(False)
+        if not self.held:
+            self._drop_mark()
+
+    def shown(self) -> bool:
+        raise NotImplementedError
+
+    def _left(self, event=None) -> None:
+        """The pointer left the name or its mark. Onto the other one the link stays lit."""
+        where = self._under()
+        if where:
+            self.show(on_mark=where == "mark")
+        else:
+            self.hide()
+
+    def _pointer(self) -> tuple:
+        """The widget under the pointer and where the pointer is, or (None, 0, 0)."""
+        try:
+            x, y = self.mark.winfo_pointerxy()
+            return self.mark.winfo_containing(x, y), x, y
+        except (tk.TclError, KeyError):        # KeyError: a window tkinter did not make, EDMC's own
+            return None, 0, 0
+
+    def open(self) -> None:
+        self.window._open_system(self.name)
+
+    def copy(self) -> None:
+        ok = self.window._copy(self.name)
+        self.held = True
+        try:
+            self.mark.configure(text=COPY_OK if ok else COPY_FAIL, fg=FINE if ok else HOSTILE)
+            self._raise_mark()
+            self.mark.after(MARK_BACK_MS, self._back)
+        except tk.TclError:
+            pass
+
+    def _back(self) -> None:
+        self.held = False
+        try:
+            self.mark.configure(text=COPY_MARK)
+            self._left()
+        except tk.TclError:
+            pass                    # the page was drawn again meanwhile
+
+    # what each kind does its own way
+    def _light(self, on: bool) -> None:
+        raise NotImplementedError
+
+    def _under(self) -> Optional[str]:
+        raise NotImplementedError
+
+    def _raise_mark(self) -> None:
+        raise NotImplementedError
+
+    def _drop_mark(self) -> None:
+        raise NotImplementedError
+
+
+class SystemLink(Link):
+    """A system's name as a label of its own: a war's card, a line of the tick, the head of a squad's system. The mark
+    keeps its room when it does not show, so nothing moves when it does. Pack or grid .frame; .label is the name."""
+
+    def __init__(self, window: "ExilesWindow", parent, name: str, font: tuple, fg: str, lit: str, bg: str, wrap: int = 0):
+        super().__init__(window, name, bg)
+        self.fg, self.lit = fg, lit
+        self.frame = tk.Frame(parent, bg=bg)
+        self.label = tk.Label(self.frame, text=name, font=font, bg=bg, fg=fg, cursor="hand2", justify="left", anchor="w", wraplength=wrap)
+        self.label.link = self
+        self.label.pack(side="left")
+        self.label.bind("<Enter>", lambda e: self.show())
+        self.label.bind("<Leave>", self._left)
+        self.label.bind("<Button-1>", lambda e: self.open())
+        self.mark = self._make_mark(self.frame, mark_font(font))
+        self.mark.pack(side="left")
+
+    def width(self) -> int:
+        """What the name and its mark ask for together, known before Tk has laid them out."""
+        return self.label.winfo_reqwidth() + self.mark.winfo_reqwidth()
+
+    def shown(self) -> bool:
+        return str(self.mark.cget("fg")) != self.bg
+
+    def _light(self, on: bool) -> None:
+        self.label.configure(fg=self.lit if on else self.fg)
+
+    def _under(self) -> Optional[str]:
+        under = self._pointer()[0]
+        return "mark" if under is self.mark else "name" if under is self.label else None
+
+    def _raise_mark(self) -> None:
+        pass                        # it is always there: only its colour says whether it shows
+
+    def _drop_mark(self) -> None:
+        self.mark.configure(fg=self.bg)
+
+
+class TextLink(Link):
+    """A system's name in the orders, which are the page's own words: the name is a tag on them, and its mark floats
+    just above the end of the name while the pointer is on it, taking no room, so a comma after a name stays beside it,
+    as on the ops site (public/style.css, .entity-wrap.inline). The mark stays a moment after the pointer left the
+    name, so it can be reached across the comma."""
+
+    def __init__(self, window: "ExilesWindow", page: "Page", tag: str, name: str):
+        super().__init__(window, name, HULL)
+        self.page, self.tag = page, tag
+        self._going = None          # the mark's leaving, while it waits
+        t = page.text
+        self.mark = self._make_mark(t, mark_font(F_SMALL))
+        t.tag_bind(tag, "<Enter>", lambda e: self.show())
+        t.tag_bind(tag, "<Leave>", self._left)
+        t.tag_bind(tag, "<Button-1>", lambda e: self.open())
+
+    def shown(self) -> bool:
+        return self.mark.winfo_manager() == "place"
+
+    def hide(self) -> None:
+        """Off the name: the name goes dark at once, and the mark a moment later unless the pointer came back."""
+        self._light(False)
+        if self._going is None and not self.held:
+            try:
+                self._going = self.mark.after(FLOAT_STAYS_MS, self._go)
+            except tk.TclError:
+                pass
+
+    def _go(self) -> None:
+        self._going = None
+        if not self.held and not self._under():
+            self._drop_mark()
+
+    def _light(self, on: bool) -> None:
+        t = self.page.text
+        t.tag_configure(self.tag, foreground=INK if on else FRIENDLY)
+        t.configure(cursor="hand2" if on else "arrow")
+
+    def _under(self) -> Optional[str]:
+        under, x, y = self._pointer()
+        if under is self.mark:
+            return "mark"
+        t = self.page.text
+        if under is not t:
+            return None
+        x, y = x - t.winfo_rootx(), y - t.winfo_rooty()
+        at = t.index(f"@{x},{y}")
+        box = t.bbox(at)                 # @x,y is the nearest character: the pointer must be on it
+        if box and self.tag in t.tag_names(at) and box[0] <= x < box[0] + box[2] and box[1] <= y < box[1] + box[3]:
+            return "name"
+        return None
+
+    def _raise_mark(self) -> None:
+        if self._going is not None:
+            try:
+                self.mark.after_cancel(self._going)
+            except tk.TclError:
+                pass
+            self._going = None
+        if self.shown():
+            return
+        box = self.page.text.bbox(f"{self.tag}.last -1c")
+        if not box:
+            return                       # the end of the name is out of sight
+        x, y, w, h = box
+        self.mark.place(x=x + w, y=y + int(h * 0.45), anchor="sw")
+        self.page.floating = self
+
+    def _drop_mark(self) -> None:
+        self.mark.place_forget()
+        if self.page.floating is self:
+            self.page.floating = None
+
+
 class Scroll(tk.Canvas):
     """A slim scroll bar in the site's colours: a dim thumb to drag, gone when everything fits."""
 
@@ -548,11 +771,15 @@ class Page(tk.Frame):
                             selectbackground=EDGE, selectforeground=INK, inactiveselectbackground=EDGE, state="disabled")
         self.bar = Scroll(self, self.text)
         self.bar.pack(side="right", fill="y", padx=(6, 0))      # clear of the cards' own edge
+        self.text.configure(yscrollcommand=self._scrolled)
         self.text.pack(side="left", fill="both", expand=True)
         self.width = 530
         self.on_resize = None        # called after the page changed width, for a tab that lays out by it
         self.rows: list = []         # the embedded rows, kept as wide as the page
         self.fits: list = []         # (label, margin): labels that wrap to the page's width
+        self.named: list = []        # the systems named in the page's own words (TextLink), each a tag of its own
+        self.floating: Optional[TextLink] = None     # the one whose mark floats over the words now
+        self._view: tuple = ()       # where the page was last said to be
         t = self.text
         t.tag_configure("row", spacing1=0, spacing3=0)
         t.tag_configure("title", font=F_TITLE, foreground=HUD, spacing1=2, spacing3=4)
@@ -565,14 +792,36 @@ class Page(tk.Frame):
             t.tag_configure(f"step{level}", lmargin1=left, lmargin2=left + 22, tabs=(left + 22,))
         t.tag_configure("bold", font=F_BOLD)
         t.tag_configure("gap", spacing1=9)
+        t.tag_configure("link", foreground=FRIENDLY)      # made after the others, so it colours a name in a heading too
         t.bind("<Configure>", self._resized)
 
+    def _scrolled(self, first, last) -> None:
+        """The page moved: the bar follows, and a mark floating over the words would be left where the name was. Tk
+        says where the page is after every redraw, moved or not: only a move drops the mark."""
+        self.bar.set(first, last)
+        moved, self._view = (first, last) != self._view, (first, last)
+        if moved and self.floating is not None:
+            try:
+                self.floating._drop_mark()
+            except tk.TclError:
+                self.floating = None
+
+    def link(self, window: "ExilesWindow", words: str, tags: tuple, name: str) -> TextLink:
+        """These words, which name a system, written as a link (0.10.1)."""
+        tag = f"sys{len(self.named) + 1}"
+        self.write(words, *tags, "link", tag)
+        self.named.append(TextLink(window, self, tag, name))
+        return self.named[-1]
+
     def clear(self) -> None:
-        self.text.configure(state="normal")
+        self.text.configure(state="normal", cursor="arrow")
         self.text.delete("1.0", "end")
         for child in self.text.winfo_children():
             child.destroy()
-        self.rows, self.fits = [], []
+        for tag in self.text.tag_names():
+            if re.match(r"^sys\d+$", tag):
+                self.text.tag_delete(tag)    # and what it did under the pointer goes with it
+        self.rows, self.fits, self.named, self.floating = [], [], [], None
 
     def done(self, top: float = 0.0) -> None:
         self.text.configure(state="disabled")
@@ -757,17 +1006,27 @@ class ExilesWindow(tk.Toplevel):
             self._placed = place
             self.core.settings.set("window", place)
 
-    def _copy(self, words: str, said: Optional[str] = None) -> None:
+    def _copy(self, words: str, said: Optional[str] = None) -> bool:
         """Put these words on the clipboard (a system's name for the galaxy map's search, the details for a leader) and
-        say so at the foot for a moment."""
+        say so at the foot for a moment. False where the clipboard would not take them."""
         if not to_clipboard(self, words):
-            return
-        self._copied = (said or f"Copied {words}", time.monotonic() + COPIED_FOR)
+            return False
+        self._say(said or f"Copied {words}")
+        return True
+
+    def _say(self, words: str) -> None:
+        """The foot says this for a moment."""
+        self._copied = (words, time.monotonic() + COPIED_FOR)
         self._live()
         try:
             self.after(int(COPIED_FOR * 1000) + 100, self._live_quietly)
         except tk.TclError:
             pass
+
+    def _open_system(self, name: str) -> None:
+        """A system's page on the ops site, in the pilot's browser (0.10.1). Where no browser opens, the foot says so."""
+        if not open_site(system_url(self.core.site_url, name)):
+            self._say(f"No browser opened for {name}")
 
     def _live_quietly(self) -> None:
         try:
@@ -909,6 +1168,12 @@ class ExilesWindow(tk.Toplevel):
         lab.pack(anchor="w", pady=(8, 0))
         self.page.fit(lab, 4)
 
+    def _hint(self) -> None:
+        """The tab's one line on what a system's name does."""
+        hint = tk.Label(self.page.row(after=6), text=COPY_HINT, font=F_SMALL, bg=HULL, fg=INK_DIM, justify="left", anchor="w")
+        hint.pack(anchor="w")
+        self.page.fit(hint, 4)
+
     def _waiting(self, feed: dict, words: str) -> bool:
         """True, with a line said, while a tab has nothing to draw yet: no pairing, or no word from the site."""
         if not self.core.paired:
@@ -928,12 +1193,9 @@ class ExilesWindow(tk.Toplevel):
         top = tk.Frame(box, bg=PANEL)
         top.pack(fill="x", padx=12, pady=(8, 0))
         tk.Label(top, text=c["label"], font=F_LABEL, bg=PANEL, fg=HUD_DIM).pack(side="right", anchor="n", pady=(4, 0))
-        name = tk.Label(top, text=c["system"], font=F_NAME, bg=PANEL, fg=INK, justify="left", anchor="w", cursor="hand2")
-        name.bind("<Button-1>", lambda e, s=c["system"]: self._copy(s))
-        name.bind("<Enter>", lambda e, lab=name: lab.configure(fg=HUD))
-        name.bind("<Leave>", lambda e, lab=name: lab.configure(fg=INK))
-        name.pack(side="left")
-        self.page.fit(name, 150)
+        name = SystemLink(self, top, c["system"], F_NAME, INK, HUD, PANEL)
+        name.frame.pack(side="left")
+        self.page.fit(name.label, 150 + MARK_ROOM)
         mid = tk.Frame(box, bg=PANEL)
         mid.pack(fill="x", padx=12, pady=(2, 8))
         if c["score"]:
@@ -955,17 +1217,24 @@ class ExilesWindow(tk.Toplevel):
             self.page.fit(lab, 40)
 
     def _orders(self, feed: dict) -> None:
+        """The wars as cards, then the orders on top on Comms in the page's own words. Every system the orders name
+        links as the site's Missions page links it (0.10.1): the site sends the names it found in them (orders.systems,
+        its own find in exdb and the systems the board tracks). A site from before sends none, and the words stay plain."""
         if self._waiting(feed, "Reading the missions from the ops site."):
             return
-        for w in feed.get("wars") or []:
-            if isinstance(w, dict) and w.get("system"):
-                self._war_card(w)
+        wars = [w for w in feed.get("wars") or [] if isinstance(w, dict) and w.get("system")]
         orders = feed.get("orders") if isinstance(feed.get("orders"), dict) else {}
+        blocks = orders_blocks(orders.get("md"), marked=True) if orders.get("md") else orders_blocks(orders.get("text"), marked=False)
+        names = orders.get("systems")
+        runs = [[(name_parts(words, names), bold) for words, bold in b["runs"]] for b in blocks]
+        if wars or any(name for parts in runs for cut, _ in parts for _, name in cut):
+            self._hint()
+        for w in wars:
+            self._war_card(w)
         head, said = section(self.page.row(after=2), "Missions")
         head.pack(fill="x", pady=(2, 0))
         if orders.get("postedAt"):
             self._agos.append((said, orders["postedAt"], "posted {}"))
-        blocks = orders_blocks(orders.get("md"), marked=True) if orders.get("md") else orders_blocks(orders.get("text"), marked=False)
         if not blocks:
             return self._empty("No missions posted right now.")
         write = self.page.write
@@ -977,8 +1246,13 @@ class ExilesWindow(tk.Toplevel):
                 line += ("gap",)
             if b["mark"]:
                 write(b["mark"] + "\t", *line)
-            for words, bold in b["runs"]:
-                write(words, *(line + (("bold",) if bold and kind not in ("title", "head") else ())))
+            for cut, bold in runs[i]:
+                tags = line + (("bold",) if bold and kind not in ("title", "head") else ())
+                for words, name in cut:
+                    if name:
+                        self.page.link(self, words, tags, name)
+                    else:
+                        write(words, *tags)
             write("\n", *line)
 
     # ----- My tick ----------------------------------------------------------------------------------------------------------
@@ -1102,13 +1376,13 @@ class ExilesWindow(tk.Toplevel):
     def _factions(self, groups: list) -> None:
         """The tick sorted by who the work was for (0.5.0): our faction's card first with a line a system, then a side
         we back, then a faction we are at war with, then every other faction in one last card, each under its name. A
-        line is the system, which a click copies for the galaxy map, where the faction stands there, and what the
+        line is the system, a link as every system's name is (0.10.1), where the faction stands there, and what the
         pilot did. What worked against us is said in words on a line of its own, marked as the site marks a row that
         needs a look: a bar on its left edge and a tint, never coloured words alone. What a system paid once the tick
         is scored stands under our line there. On a wide page a faction's standing has a column of its own, as in BGS
         Tally's table; on a narrow one it sits under the system, so the work keeps its room."""
         wide = self.page.width >= TICK_WIDE
-        head, _ = section(self.page.row(after=4), "By faction", "click a system to copy it")
+        head, _ = section(self.page.row(after=4), "By faction", COPY_HINT)
         head.pack(fill="x", pady=(6, 0))
         tables, names, stands, wraps = [], [], [], []
         for g in groups:
@@ -1135,19 +1409,16 @@ class ExilesWindow(tk.Toplevel):
                 tables.append((rows, indent))
                 for i, r in enumerate(block["rows"]):
                     where = rows if wide else tk.Frame(rows, bg=PANEL)
-                    name = tk.Label(where, text=r["system"], font=F_BODY, bg=PANEL, fg=FRIENDLY, cursor="hand2", justify="left", anchor="w",
-                                    wraplength=FACTION_WRAP if wide else FACTION_WRAP_NARROW)
-                    name.bind("<Button-1>", lambda e, s=r["system"]: self._copy(s))
-                    name.bind("<Enter>", lambda e, lab=name: lab.configure(fg=INK))
-                    name.bind("<Leave>", lambda e, lab=name: lab.configure(fg=FRIENDLY))
+                    name = SystemLink(self, where, r["system"], F_BODY, FRIENDLY, INK, PANEL,
+                                      wrap=FACTION_WRAP if wide else FACTION_WRAP_NARROW)     # wrapped where it was: the mark has room of its own
                     stand = tk.Label(where, text=r["standing"], font=F_SMALL, bg=PANEL, fg=INK_DIM, justify="left", anchor="w",
                                      wraplength=STANDING_WRAP if wide else FACTION_WRAP_NARROW)
                     if wide:
-                        name.grid(row=i, column=0, sticky="nw", pady=2)
+                        name.frame.grid(row=i, column=0, sticky="nw", pady=2)
                         stand.grid(row=i, column=1, sticky="nw", padx=(14, 0), pady=(3, 2))
                     else:
                         where.grid(row=i, column=0, sticky="nw", pady=2)
-                        name.pack(anchor="w")
+                        name.frame.pack(anchor="w")
                         if r["standing"]:
                             stand.pack(anchor="w")
                     did = tk.Frame(rows, bg=PANEL)
@@ -1175,7 +1446,7 @@ class ExilesWindow(tk.Toplevel):
             return
         # one column of systems for the whole tab and, on a wide page, one of standings: the work starts at the same
         # place in every card, under a faction's name too, and wraps short of the page's edge
-        widest = max(lab.winfo_reqwidth() + indent for lab, indent in names)
+        widest = max(name.width() + indent for name, indent in names)
         stood = max(lab.winfo_reqwidth() for lab in stands)
         taken = widest + 14 + stood if wide else max(widest, stood + TICK_INDENT)
         for rows, indent in tables:
@@ -1202,9 +1473,7 @@ class ExilesWindow(tk.Toplevel):
             self._agos.append((note, squad["as_of"], said + ", as of {}"))
         if not squad["systems"]:
             return self._empty("Nobody else is in the game right now.")
-        hint = tk.Label(self.page.row(after=6), text=COPY_HINT, font=F_SMALL, bg=HULL, fg=INK_DIM, justify="left", anchor="w")
-        hint.pack(anchor="w")
-        self.page.fit(hint, 4)
+        self._hint()
         tables, names, doings = [], [], []
         for group in squad["systems"]:
             box = panel(self.page.row(), accent=HUD if group["here"] else None)
@@ -1214,14 +1483,13 @@ class ExilesWindow(tk.Toplevel):
             count = group["count"] + (", you are here" if group["here"] else "")
             tk.Label(top, text=count, font=F_SMALL, bg=PANEL, fg=INK_DIM).pack(side="right")
             if group["system"]:
-                name = tk.Label(top, text=group["system"], font=F_BOLD, bg=PANEL, fg=FRIENDLY, cursor="hand2", justify="left", anchor="w")
-                name.bind("<Button-1>", lambda e, s=group["system"]: self._copy(s))
-                name.bind("<Enter>", lambda e, lab=name: lab.configure(fg=INK))
-                name.bind("<Leave>", lambda e, lab=name: lab.configure(fg=FRIENDLY))
+                link = SystemLink(self, top, group["system"], F_BOLD, FRIENDLY, INK, PANEL)
+                link.frame.pack(side="left")
+                self.page.fit(link.label, 150 + MARK_ROOM)
             else:
                 name = tk.Label(top, text="System not known yet", font=F_BOLD, bg=PANEL, fg=INK_DIM, justify="left", anchor="w")
-            name.pack(side="left")
-            self.page.fit(name, 150)
+                name.pack(side="left")
+                self.page.fit(name, 150)
             tk.Frame(box, bg=EDGE, height=1).pack(fill="x", padx=12)
             rows = tk.Frame(box, bg=PANEL)
             rows.pack(fill="x", padx=12, pady=(5, 7))
