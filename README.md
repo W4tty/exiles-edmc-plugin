@@ -21,6 +21,9 @@ anyone else.
 - **Squad.** Who is in the game right now, where, and what they are doing.
 - **Every system's name is a link.** On Missions, My tick and Squad, a click on a system's name opens it on the
   ops site. Point at the name and a small ⧉ shows beside it: click that to copy the name for the galaxy map.
+- **It leaves your keys with the game.** Click around the Exiles window while you play and every key still goes to
+  the game. Moving or sizing the window hands it the keys, as with any window: one click on the game gives them
+  back. Close the window with its ✕: Alt+F4 would go to the game too.
 - **It follows your neutron route.** Plot a long trip on the ops site (Routes, then Neutron) while you are signed
   in. Each time you arrive at a stop of that trip, the name of the next stop is on your clipboard, ready to paste
   into the galaxy map, the strip says so, and the page ticks the stop by itself. Anywhere else your clipboard is

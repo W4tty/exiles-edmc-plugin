@@ -536,6 +536,93 @@ def dark_title_bar(win) -> None:
         pass
 
 
+GWLP_WNDPROC, WM_MOUSEACTIVATE, HTCLIENT, MA_NOACTIVATE = -4, 0x21, 1, 3
+_HOOKS: list = []       # every window procedure handed to Windows, kept while EDMC runs: Windows calls one until its window is gone
+
+
+def click_inside(msg: int, lparam: int) -> Optional[int]:
+    """The window's answer when Windows asks whether a click should make it the active one (WM_MOUSEACTIVATE, the hit
+    test in lparam's low word): inside the window, no (MA_NOACTIVATE), so the keyboard stays where it was, with the
+    game. On the title bar and the edges, and to anything else, Tk answers as ever (None)."""
+    if msg == WM_MOUSEACTIVATE and lparam & 0xFFFF == HTCLIENT:
+        return MA_NOACTIVATE
+    return None
+
+
+class Frames:
+    """What keep_off_the_keyboard asks of Windows, through a user32 of its own: ctypes.windll's copy is shared with
+    EDMC and every other plugin, so its prototypes are left as they are."""
+
+    def __init__(self):
+        import ctypes
+        from ctypes import wintypes
+        self.ctypes = ctypes
+        u = ctypes.WinDLL("user32", use_last_error=True)
+        result = ctypes.c_ssize_t
+        self.WNDPROC = ctypes.WINFUNCTYPE(result, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+        try:
+            self._get, self._set = u.GetWindowLongPtrW, u.SetWindowLongPtrW
+        except AttributeError:              # 32-bit Windows has only the plain ones
+            self._get, self._set = u.GetWindowLongW, u.SetWindowLongW
+        self._get.argtypes, self._get.restype = [wintypes.HWND, ctypes.c_int], ctypes.c_void_p
+        self._set.argtypes, self._set.restype = [wintypes.HWND, ctypes.c_int, ctypes.c_void_p], ctypes.c_void_p
+        u.GetParent.argtypes, u.GetParent.restype = [wintypes.HWND], wintypes.HWND
+        u.CallWindowProcW.argtypes = [ctypes.c_void_p, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+        u.CallWindowProcW.restype = result
+        self.u = u
+
+    def frame(self, win) -> int:
+        """The frame Windows draws around a Tk window (Tk's wrapper, the parent of the window's own handle), or 0."""
+        return self.u.GetParent(win.winfo_id()) or 0
+
+    def hook(self, frame: int, answer):
+        """Put answer(msg, lparam) in front of the frame's own window procedure, which answers whatever answer leaves
+        (None). Returns what Windows now calls, which must be kept, or None where Windows would not take it."""
+        old = self._get(frame, GWLP_WNDPROC)
+        if not old:
+            return None
+        call = self.u.CallWindowProcW
+
+        def proc(hwnd, msg, wparam, lparam):
+            said = answer(msg, lparam)
+            return said if said is not None else call(old, hwnd, msg, wparam, lparam)
+
+        made = self.WNDPROC(proc)
+        _HOOKS.append(made)                 # before Windows can call it
+        if not self._set(frame, GWLP_WNDPROC, self.ctypes.cast(made, self.ctypes.c_void_p).value):
+            return None
+        return made
+
+
+_frames: Optional[Frames] = None
+
+
+def keep_off_the_keyboard(win, windows=None) -> bool:
+    """A click inside this window leaves the keyboard where it was, with the game (0.10.2). Until then a click on a
+    tab, a name, its mark, the words or the scroll bar made the window the active one, with every key, until it was
+    closed, and a pilot's "break key" did nothing in the game meanwhile (11 Dec). The title bar and the edges are left
+    to Windows: a drag there moves or sizes the window as any other and makes it the active one. Nothing in the window
+    is typed into. Asked whenever the window is mapped, since Tk can build its frame anew; a frame is hooked once.
+    False where Windows would not take it."""
+    global _frames
+    try:
+        if windows is None:
+            if _frames is None:
+                _frames = Frames()
+            windows = _frames
+        frame = windows.frame(win)
+        if not frame:
+            return False
+        if getattr(win, "_hooked", None) == frame:
+            return True
+        if windows.hook(frame, click_inside) is None:
+            return False
+        win._hooked = frame
+        return True
+    except Exception:
+        return False
+
+
 def mark_font(font: tuple, share: float = 0.85) -> tuple:
     """The face for a name's mark: Segoe UI, a little smaller than the name, as the site's button is (0.85 of the
     name). Euro Caps and Consolas have neither the mark nor the tick; Windows finds both for Segoe UI."""
@@ -892,6 +979,7 @@ class ExilesWindow(tk.Toplevel):
         self._asked: Optional[int] = None      # Refresh was pressed: how many times the site had been asked by then
         self._job = None
         self._titled = False
+        self._keyless = False                  # a click inside the window leaves the keyboard with the game (0.10.2)
         self._opened = False                   # a tab was shown at the pilot's asking: the orders on show count as read
         self._copied: Optional[tuple] = None   # (what the foot says was copied, the clock until which it says so)
         self._pcs: list = []                   # (label, paired, heard) of the paired PCs: said again as time passes
@@ -943,6 +1031,7 @@ class ExilesWindow(tk.Toplevel):
         self.page.on_resize = self._page_resized
         self.bind("<Map>", self._mapped)
         self.bind("<Configure>", self._moved)
+        self.bind("<ButtonPress>", self._to_front)
         self.bind("<MouseWheel>", self._wheel)
         self.bind("<Button-4>", lambda e: self.page.text.yview_scroll(-40, "pixels"))
         self.bind("<Button-5>", lambda e: self.page.text.yview_scroll(40, "pixels"))
@@ -951,9 +1040,20 @@ class ExilesWindow(tk.Toplevel):
 
     # ----- the window itself ----------------------------------------------------------------------------------------------
     def _mapped(self, event) -> None:
-        if event.widget is self and not self._titled:
+        if event.widget is not self:
+            return
+        self._keyless = keep_off_the_keyboard(self)     # every time it is mapped: Tk can build the window's frame anew
+        if not self._titled:
             self._titled = True
             dark_title_bar(self)
+
+    def _to_front(self, event=None) -> None:
+        """A click anywhere on the window brings it to the front, as a click on any window does, and leaves the
+        keyboard where it was (0.10.2)."""
+        try:
+            self.lift()
+        except tk.TclError:
+            pass
 
     def _screens(self) -> tuple:
         """(left, top, right, bottom) of all the pilot's screens together on Windows, of the main one elsewhere."""
@@ -1072,7 +1172,11 @@ class ExilesWindow(tk.Toplevel):
         tab = "squad" if tab == "wing" else tab     # the tab's name before 0.2.4
         if tab in dict(self.TABS):
             self.tab = tab
-        self.deiconify()
+        # never deiconify, which hands Tk's window the keyboard (Tk 8.6, TkpWmDeiconify): the strip's words would take
+        # the game's keys each time they bring the window back (0.10.2). A new window is shown by lift, as Tk shows any
+        # but its first one, without the keyboard; one put away on the taskbar comes back the same way.
+        if self.state() == "iconic":
+            self.state("normal")
         self.lift()
         self._opened = True
         self.render()
